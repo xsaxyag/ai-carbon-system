@@ -5,13 +5,12 @@
 from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any
 import sqlite3
-from pathlib import Path
 import httpx
 import re
 from bs4 import BeautifulSoup
 import json
 
-DB_PATH = Path(__file__).parent.parent.parent / "carbon.db"
+from app.config import DATABASE_PATH as DB_PATH
 
 # ==================== 预警配置 ====================
 
@@ -161,35 +160,29 @@ async def check_quota_risk(company_id: int, year: int) -> List[Dict[str, Any]]:
     """检查配额风险"""
     alerts = []
     
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    cursor = conn.cursor()
-    
-    # 获取年度排放
-    cursor.execute("""
-        SELECT COALESCE(SUM(co2_emission), 0) / 1000 as emission_tons
-        FROM carbon_records
-        WHERE company_id = ? AND strftime('%Y', record_date) = ?
-    """, (company_id, str(year)))
-    emission_tons = cursor.fetchone()["emission_tons"]
-    
-    # 获取配额
-    cursor.execute("""
-        SELECT COALESCE(SUM(quota_amount), 0) as total_quota,
-               COALESCE(SUM(used_amount), 0) as used_quota
-        FROM carbon_quota
-        WHERE company_id = ? AND year = ?
-    """, (company_id, year))
-    row = cursor.fetchone()
-    total_quota = row["total_quota"]
-    used_quota = row["used_quota"]
-    
-    # 获取企业名称
-    cursor.execute("SELECT name FROM companies WHERE id = ?", (company_id,))
-    company_row = cursor.fetchone()
-    company_name = company_row["name"] if company_row else f"企业{company_id}"
-    
-    conn.close()
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        # record_date 存的是 'YYYY-MM'，SQLite strftime 对其返回 NULL，
+        # 旧实现导致年度排放量恒为 0，配额预警永远算不出来。
+        emission_tons = conn.execute("""
+            SELECT COALESCE(SUM(co2_emission), 0) / 1000 as emission_tons
+            FROM carbon_records
+            WHERE company_id = ? AND substr(record_date, 1, 4) = ?
+        """, (company_id, str(year))).fetchone()["emission_tons"]
+
+        row = conn.execute("""
+            SELECT COALESCE(SUM(quota_amount), 0) as total_quota,
+                   COALESCE(SUM(used_amount), 0) as used_quota
+            FROM carbon_quota
+            WHERE company_id = ? AND year = ?
+        """, (company_id, year)).fetchone()
+        total_quota = row["total_quota"]
+        used_quota = row["used_quota"]
+
+        company_row = conn.execute(
+            "SELECT name FROM companies WHERE id = ?", (company_id,)
+        ).fetchone()
+        company_name = company_row["name"] if company_row else f"企业{company_id}"
     
     if total_quota <= 0:
         return alerts  # 无配额数据

@@ -6,7 +6,10 @@ AI碳枢算 - OCR识别API
 1. pip install rapidocr_onnxruntime (推荐, 轻量快速)
 2. pip install easyocr (完整, 占用大)
 """
+import asyncio
 import base64
+import binascii
+import logging
 import re
 import os
 import random
@@ -15,7 +18,11 @@ from fastapi import APIRouter, UploadFile, File, HTTPException
 from typing import Optional, List, Dict
 from pydantic import BaseModel
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
+
+MAX_IMAGE_BYTES = 10 * 1024 * 1024  # 单张票据上限 10MB，防止 OOM
+ALLOWED_SUFFIXES = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
 # OCR状态
 _ocr_engine = None
@@ -266,18 +273,23 @@ async def recognize_invoice(
 
     if len(image_data) < 100:
         raise HTTPException(status_code=400, detail="图片数据无效")
+    if len(image_data) > MAX_IMAGE_BYTES:
+        raise HTTPException(status_code=413, detail="图片过大，请上传不超过 10MB 的图片")
 
     if use_mock:
         return mock_ocr()
 
-    # 写入临时文件
-    suffix = os.path.splitext(file.filename)[1] or '.jpg'
+    # 写入临时文件（扩展名白名单，避免把任意文件当作图片解析）
+    suffix = os.path.splitext(file.filename or "")[1].lower() or ".jpg"
+    if suffix not in ALLOWED_SUFFIXES:
+        raise HTTPException(status_code=400, detail="不支持的图片格式")
     with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
         tmp.write(image_data)
         tmp_path = tmp.name
 
     try:
-        result = do_ocr(tmp_path)
+        # OCR 是 CPU/模型密集型操作，放到线程中执行，避免阻塞事件循环
+        result = await asyncio.to_thread(do_ocr, tmp_path)
         if not result["success"]:
             # OCR失败时返回模拟数据，并标注
             fallback = mock_ocr()
@@ -287,8 +299,9 @@ async def recognize_invoice(
         result["is_mock"] = False
         return result
     except Exception as e:
+        logger.exception("OCR 识别失败")
         fallback = mock_ocr()
-        fallback["message"] = f"识别异常: {str(e)}，已切换为模拟模式"
+        fallback["message"] = f"识别异常: {type(e).__name__}，已切换为模拟模式"
         fallback["is_mock"] = True
         return fallback
     finally:
@@ -299,15 +312,21 @@ async def recognize_invoice(
 @router.post("/recognize/base64")
 async def recognize_base64(image_data: str):
     """识别base64编码的图片"""
+    if not image_data or len(image_data) > MAX_IMAGE_BYTES * 2:
+        raise HTTPException(
+            status_code=413,
+            detail="图片数据过大，请上传不超过 10MB 的图片",
+        )
+    tmp_path = None
     try:
-        img_bytes = base64.b64decode(image_data)
-        with tempfile.NamedTemporaryFile(delete=False, suffix='.jpg') as tmp:
+        img_bytes = base64.b64decode(image_data, validate=True)
+        if len(img_bytes) > MAX_IMAGE_BYTES:
+            raise HTTPException(status_code=413, detail="图片过大")
+        with tempfile.NamedTemporaryFile(delete=False, suffix=".jpg") as tmp:
             tmp.write(img_bytes)
             tmp_path = tmp.name
 
-        result = do_ocr(tmp_path)
-        os.unlink(tmp_path)
-
+        result = await asyncio.to_thread(do_ocr, tmp_path)
         if not result["success"]:
             fallback = mock_ocr()
             fallback["message"] = f"{result['message']}，已切换为模拟模式"
@@ -315,12 +334,20 @@ async def recognize_base64(image_data: str):
             return fallback
         result["is_mock"] = False
         return result
-    except Exception as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Base64 图片数据格式错误") from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.exception("Base64 OCR 识别失败")
+        raise HTTPException(status_code=500, detail="识别失败，请查看服务端日志") from exc
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            os.unlink(tmp_path)
 
 
 @router.get("/status")
-async def ocr_status():
+def ocr_status():
     """检查OCR引擎状态"""
     engine, ocr_type, err = get_ocr_engine()
     return {

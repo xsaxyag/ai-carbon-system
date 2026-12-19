@@ -64,7 +64,7 @@ class OptimizationSuggestion(BaseModel):
 
 
 @router.get("/buildings", response_model=dict)
-async def get_building_carbon_data(
+def get_building_carbon_data(
     company_id: int = 1,
     month: str = None
 ):
@@ -227,7 +227,7 @@ async def get_building_carbon_data(
 
 
 @router.get("/carbon-trend", response_model=dict)
-async def get_carbon_trend(
+def get_carbon_trend(
     company_id: int = 1,
     months: int = 12
 ):
@@ -273,7 +273,7 @@ async def get_carbon_trend(
 
 
 @router.get("/optimization-suggestions", response_model=dict)
-async def get_optimization_suggestions(
+def get_optimization_suggestions(
     company_id: int = 1
 ):
     """获取减排优化建议"""

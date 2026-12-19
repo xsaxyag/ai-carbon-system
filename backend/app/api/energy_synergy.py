@@ -12,7 +12,7 @@ router = APIRouter()
 
 
 @router.get("/overview")
-async def get_energy_overview():
+def get_energy_overview():
     """源网荷储总览（用于3D能源枢纽可视化）"""
     now = datetime.now()
     hour = now.hour
@@ -89,7 +89,7 @@ async def get_energy_overview():
 
 
 @router.get("/prediction")
-async def get_energy_prediction(hours: int = Query(24, ge=1, le=168)):
+def get_energy_prediction(hours: int = Query(24, ge=1, le=168)):
     """AI负荷预测数据（未来24h/7天）"""
     now = datetime.now()
     forecast = []
@@ -138,7 +138,7 @@ async def get_energy_prediction(hours: int = Query(24, ge=1, le=168)):
 
 
 @router.get("/storage/status")
-async def get_storage_status():
+def get_storage_status():
     """储能系统详细状态"""
     return {
         "soc_percent": 72,
@@ -160,7 +160,7 @@ async def get_storage_status():
 
 
 @router.get("/optimization-suggestions")
-async def get_optimization_suggestions():
+def get_optimization_suggestions():
     """AI优化建议列表"""
     return {
         "suggestions": [
@@ -174,7 +174,7 @@ async def get_optimization_suggestions():
 
 
 @router.get("/energy-flow-realtime")
-async def get_energy_flow_realtime():
+def get_energy_flow_realtime():
     """实时能源流向数据（用于3D动画）"""
     now = datetime.now()
     return {

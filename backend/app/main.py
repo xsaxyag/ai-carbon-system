@@ -1,102 +1,134 @@
 """
-AI碳枢算 - 后端入口
-中小微企业碳中和智能管理系统 V2.0
+AI碳枢算 - 统一后端入口
+
+线上 API 版与本地离线版共用这一份应用定义，避免两套路由注册逐渐漂移。
+离线版入口 main_local.py 只负责打印启动信息和选择端口。
 """
-from fastapi import FastAPI, UploadFile, File, HTTPException, Request, Response
+import logging
+from pathlib import Path
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import JSONResponse
-from starlette.middleware.base import BaseHTTPMiddleware
-from slowapi import Limiter, _rate_limit_exceeded_handler
-from slowapi.util import get_remote_address
+from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
-import uvicorn
-from pathlib import Path
-from app.api import carbon, ocr, ai_advisor
-from app.api.report import router as report_router
-from app.api import optimization, measures, alert, auth, backup, footprint, validation, wizard
-from app.api import carbon_3d, footprint_3d, digital_twin, supply_chain, energy_synergy
-from app.api import carbon_asset, ai_carbon_advisor
-from app.api import site_map
 
-# 创建FastAPI应用
+from app import config
+from app.api import (
+    ai_advisor, ai_carbon_advisor, alert, auth, backup, carbon, carbon_3d,
+    carbon_asset, digital_twin, energy_synergy, footprint, footprint_3d,
+    measures, ocr, optimization, price_alert, report, site_map, smart_butler,
+    supply_chain, validation, wizard, workspace,
+)
+from app.api.limits import limiter
+from app.database import init_db
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+)
+logger = logging.getLogger(__name__)
+
+# 只在入口初始化一次；模块导入不再产生删除/重建数据库的风险
+init_db()
+
+VERSION = "4.0.0"
+
 app = FastAPI(
     title="AI碳枢算 API",
-    description="中小微企业碳中和智能管理系统 V2.0 - 3D可视化增强版",
-    version="2.0.0",
+    description="中小微企业碳中和智能管理系统 - 统一 API 入口",
+    version=VERSION,
     docs_url="/docs",
-    redoc_url="/redoc"
+    redoc_url="/redoc",
 )
 
-# 限流配置
-limiter = Limiter(key_func=get_remote_address)
+# 限流
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+app.add_middleware(SlowAPIMiddleware)
 
-# 自定义CORS中间件
-class CustomCORSMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next):
-        if request.method == "OPTIONS":
-            response = Response(status_code=200)
-            response.headers["Access-Control-Allow-Origin"] = "*"
-            response.headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, PATCH, OPTIONS"
-            response.headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, X-Requested-With"
-            response.headers["Access-Control-Max-Age"] = "86400"
-            return response
-        response = await call_next(request)
-        response.headers["Access-Control-Allow-Origin"] = "*"
-        response.headers["Access-Control-Allow-Credentials"] = "true"
-        return response
-
-app.add_middleware(CustomCORSMiddleware)
+# 单一 CORS 中间件。allow_origins=["*"] 时不能同时送 Allow-Credentials，
+# 旧版两套中间件叠加会产生浏览器拒绝的非法响应头。
+allow_credentials = config.CORS_ORIGINS != ["*"]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=config.CORS_ORIGINS,
+    allow_credentials=allow_credentials,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.add_middleware(SlowAPIMiddleware)
 
-UPLOAD_DIR = Path("uploads")
-UPLOAD_DIR.mkdir(exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
+# 上传目录使用绝对路径，避免随工作目录漂移
+config.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=str(config.UPLOAD_DIR)), name="uploads")
 
-# 注册路由
-app.include_router(carbon.router, prefix="/api/v1/carbon", tags=["碳数据管理"])
-app.include_router(ocr.router, prefix="/api/v1/ocr", tags=["OCR识别"])
-app.include_router(report_router, prefix="/api/v1/report", tags=["报告管理"])
-app.include_router(ai_advisor.router, prefix="/api/v1/ai-advisor", tags=["AI顾问"])
-app.include_router(optimization.router, prefix="/api/v1/optimization", tags=["降碳优化"])
-app.include_router(measures.router, prefix="/api/v1/measures", tags=["措施库管理"])
-app.include_router(alert.router, prefix="/api/v1/alert", tags=["碳排放预警"])
-app.include_router(auth.router, prefix="/api/v1/auth", tags=["认证管理"])
-app.include_router(backup.router, prefix="/api/v1/backup", tags=["数据备份"])
-app.include_router(footprint.router, prefix="/api/v1/footprint", tags=["碳足迹追踪"])
-app.include_router(validation.router, prefix="/api/v1/validation", tags=["数据校验"])
-app.include_router(wizard.router, prefix="/api/v1/wizard", tags=["智能填报向导"])
-# V2.0 3D可视化模块
-app.include_router(carbon_3d.router, prefix="/api/v1/carbon-3d", tags=["3D碳全景"])
-app.include_router(footprint_3d.router, prefix="/api/v1/footprint-3d", tags=["碳足迹3D追踪"])
-app.include_router(digital_twin.router, prefix="/api/v1/digital-twin", tags=["数字孪生工厂"])
-app.include_router(supply_chain.router, prefix="/api/v1/supply-chain", tags=["供应链碳图谱"])
-app.include_router(energy_synergy.router, prefix="/api/v1/energy-synergy", tags=["源网荷储协同"])
-# V2.0 高级功能模块
-app.include_router(carbon_asset.router, prefix="/api/v1/carbon-asset", tags=["Carbon Asset Management"])
-app.include_router(ai_carbon_advisor.router, prefix="/api/v1/ai-advisor-v2", tags=["AI Carbon Advisor"])
-# V2.1 园区地图3D模块
-app.include_router(site_map.router, tags=["园区地图3D"])
+# 路由注册表：一处维护，便于审计哪些模块对外暴露
+ROUTES = [
+    (carbon.router, "/api/v1/carbon", "碳数据管理"),
+    (ocr.router, "/api/v1/ocr", "OCR识别"),
+    (report.router, "/api/v1/report", "报告管理"),
+    (ai_advisor.router, "/api/v1/ai-advisor", "AI顾问"),
+    (optimization.router, "/api/v1/optimization", "降碳优化"),
+    (measures.router, "/api/v1/measures", "措施库管理"),
+    (alert.router, "/api/v1/alert", "碳排放预警"),
+    (auth.router, "/api/v1/auth", "认证管理"),
+    (backup.router, "/api/v1/backup", "数据备份"),
+    (footprint.router, "/api/v1/footprint", "碳足迹追踪"),
+    (validation.router, "/api/v1/validation", "数据校验"),
+    (wizard.router, "/api/v1/wizard", "智能填报向导"),
+    (carbon_3d.router, "/api/v1/carbon-3d", "3D碳全景"),
+    (footprint_3d.router, "/api/v1/footprint-3d", "碳足迹3D追踪"),
+    (digital_twin.router, "/api/v1/digital-twin", "数字孪生工厂"),
+    (supply_chain.router, "/api/v1/supply-chain", "供应链碳图谱"),
+    (energy_synergy.router, "/api/v1/energy-synergy", "源网荷储协同"),
+    (carbon_asset.router, "/api/v1/carbon-asset", "碳资产管理"),
+    (ai_carbon_advisor.router, "/api/v1/ai-advisor-v2", "AI碳顾问"),
+    (price_alert.router, "/api/v1/price-alert", "碳价预警"),
+    (site_map.router, "", "园区地图3D"),
+    (smart_butler.router, "/api/v1/butler", "AI碳管家"),
+    (workspace.router, "/api/v1/workspace", "个性化工作空间"),
+]
+for router, prefix, tags in ROUTES:
+    app.include_router(router, prefix=prefix, tags=[tags])
 
-@app.get("/")
-@limiter.limit("60/minute")
-async def root(request: Request):
-    return {"status": "ok", "message": "AI碳枢算 API V2.0 服务运行中", "version": "2.0.0"}
 
 @app.get("/health")
 @limiter.limit("60/minute")
 async def health_check(request: Request):
-    return {"status": "healthy", "version": "2.0.0"}
+    return {"status": "healthy", "version": VERSION}
 
-if __name__ == "__main__":
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+
+# ========== 可选：由后端托管构建好的前端 ==========
+WEB_DIR: Path = config.WEB_DIR
+STATIC_PREFIX = config.STATIC_PREFIX
+
+if config.SERVE_FRONTEND and WEB_DIR.is_dir() and (WEB_DIR / "index.html").exists():
+    for subdir in ("assets", "screenshots"):
+        target = WEB_DIR / subdir
+        if target.is_dir():
+            app.mount(f"{STATIC_PREFIX}/{subdir}", StaticFiles(directory=str(target)), name=subdir)
+
+    @app.get(f"{STATIC_PREFIX}/{{full_path:path}}", include_in_schema=False)
+    async def serve_frontend(full_path: str):
+        requested = (WEB_DIR / full_path).resolve()
+        try:
+            requested.relative_to(WEB_DIR.resolve())
+        except ValueError:
+            # 越界路径不再静默返回首页掩盖攻击行为
+            return JSONResponse(status_code=403, content={"detail": "禁止访问"})
+        if requested.is_file():
+            return FileResponse(requested)
+        return FileResponse(WEB_DIR / "index.html")
+
+    @app.get("/", include_in_schema=False)
+    async def frontend_root():
+        return FileResponse(WEB_DIR / "index.html")
+
+    logger.info("前端静态资源已加载: %s（访问 / 或 %s/）", WEB_DIR, STATIC_PREFIX)
+else:
+    @app.get("/")
+    @limiter.limit("60/minute")
+    async def root(request: Request):
+        return {"status": "ok", "message": f"AI碳枢算 API {VERSION} 服务运行中", "version": VERSION}

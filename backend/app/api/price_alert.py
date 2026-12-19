@@ -23,7 +23,7 @@ async def get_current_price():
     return price
 
 @router.get("/price/history")
-async def get_price_history_endpoint(days: int = Query(7, ge=1, le=30)):
+def get_price_history_endpoint(days: int = Query(7, ge=1, le=30)):
     """获取碳价历史"""
     history = get_price_history(days)
     return {

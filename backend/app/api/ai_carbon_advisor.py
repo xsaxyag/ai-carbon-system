@@ -385,7 +385,7 @@ async def create_lca_model(request: LCA建模Request):
 
 
 @router.get("/quick-commands")
-async def get_quick_commands():
+def get_quick_commands():
     """获取快捷指令列表"""
     return {
         "commands": [
@@ -450,7 +450,7 @@ async def get_quick_commands():
 
 
 @router.post("/one-command")
-async def execute_one_command(request: OneCommandRequest):
+def execute_one_command(request: OneCommandRequest):
     """
     一句话指令执行入口
     示例：

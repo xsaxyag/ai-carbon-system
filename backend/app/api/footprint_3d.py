@@ -85,7 +85,7 @@ products_db = {
 
 
 @router.get("/lca-chain/{product_id}")
-async def get_lca_chain(product_id: str):
+def get_lca_chain(product_id: str):
     """获取产品LCA全链条数据（用于3D碳足迹追踪）"""
     if product_id not in products_db:
         raise HTTPException(status_code=404, detail=f"Product {product_id} not found")
@@ -106,7 +106,7 @@ async def get_lca_chain(product_id: str):
 
 
 @router.post("/lca-calculate")
-async def calculate_lca(body: Dict[str, Any]):
+def calculate_lca(body: Dict[str, Any]):
     """计算产品碳足迹LCA"""
     material = body.get("material", {})
     weight = body.get("weight", 1.0)

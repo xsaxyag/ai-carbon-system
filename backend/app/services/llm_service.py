@@ -2,10 +2,21 @@
 AI碳枢算 - LLM服务层
 直接使用 httpx 调用 GLM-5.1 API（智谱 AI）
 """
+import asyncio
 import json
+import logging
+import time
+from typing import List, Dict
+
 import httpx
-from typing import Optional, List, Dict
+
 from app import config
+
+logger = logging.getLogger(__name__)
+
+
+class _NonRetryableError(Exception):
+    """4xx 等不应重试的 LLM 调用错误。"""
 
 # 系统提示词 - 碳中和AI顾问
 SYSTEM_PROMPT = """你是「AI碳枢算」系统的智能顾问，专精于企业碳排放管理、碳中和战略规划。
@@ -58,6 +69,7 @@ class LLMService:
     _instance = None
     _client = None
     _available = None
+    _cooldown_until = 0.0  # 连续失败后的冷却时间，避免一次抖动永久停用
 
     def __new__(cls):
         if cls._instance is None:
@@ -66,30 +78,33 @@ class LLMService:
 
     @property
     def client(self):
-        if self._client is None:
+        if self._client is None or self._client.is_closed:
             self._init_client()
         return self._client
 
     def _init_client(self):
-        """初始化HTTP客户端（直接请求GLM API）"""
-        try:
-            if not config.LLM_API_KEY or config.LLM_API_KEY == "sk-xxx":
-                raise ValueError("API Key未配置")
-            self._client = httpx.AsyncClient(timeout=30.0)
-            # 快速测试API连通性（选做，失败时标记不可用）
-            self._available = True
-        except Exception as e:
+        """初始化 HTTP 客户端。未配置密钥时只标记不可用，不抛异常。"""
+        if not config.LLM_API_KEY:
             self._available = False
-            self._error = str(e)
+            self._error = "API Key 未配置"
+            return
+        timeout = httpx.Timeout(config.LLM_TIMEOUT_SECONDS, connect=10.0)
+        self._client = httpx.AsyncClient(timeout=timeout)
+        self._available = True
+        self._error = None
 
     @property
     def available(self) -> bool:
-        if self._available is None:
-            try:
-                self._init_client()
-            except Exception:
-                self._available = False
-        return self._available
+        if not config.LLM_API_KEY:
+            return False
+        if self._client is None or self._available is None:
+            self._init_client()
+        if not self._available and time.monotonic() >= self._cooldown_until:
+            # 冷却结束后重新尝试，网络恢复后无需重启进程
+            logger.info("LLM 服务冷却结束，重新启用")
+            self._available = True
+            self._error = None
+        return bool(self._available)
 
     async def chat(
         self,
@@ -125,19 +140,39 @@ class LLMService:
             "max_tokens": max_tokens or config.LLM_MAX_TOKENS
         }
 
-        response = await self._client.post(url, headers=headers, json=payload)
-        
-        if response.status_code != 200:
-            self._available = False
-            raise RuntimeError(f"LLM API返回{response.status_code}: {response.text[:200]}")
+        last_error: Exception | None = None
+        for attempt in range(config.LLM_MAX_RETRIES + 1):
+            try:
+                response = await self.client.post(url, headers=headers, json=payload)
+                if response.status_code >= 500 or response.status_code == 429:
+                    raise RuntimeError(f"LLM API 返回 {response.status_code}")
+                if response.status_code != 200:
+                    # 4xx（如密钥错误/请求格式错误）重试无意义
+                    self._mark_unavailable(f"LLM API 返回 {response.status_code}")
+                    raise _NonRetryableError(
+                        f"LLM API 返回 {response.status_code}: {response.text[:200]}"
+                    )
 
-        result = response.json()
-        message = result["choices"][0]["message"]
-        
-        # GLM-5.1 可能只返回 reasoning_content，content 可能为空
-        content = message.get("content", "") or message.get("reasoning_content", "")
-        
-        return content
+                result = response.json()
+                message = result["choices"][0]["message"]
+                self._available = True
+                self._error = None
+                # GLM-5.1 可能只返回 reasoning_content，content 可能为空
+                return message.get("content", "") or message.get("reasoning_content", "")
+            except (httpx.HTTPError, RuntimeError, KeyError, IndexError, ValueError) as exc:
+                last_error = exc
+                logger.warning("LLM 调用失败（第 %s 次）: %s", attempt + 1, type(exc).__name__)
+                if attempt < config.LLM_MAX_RETRIES:
+                    await asyncio.sleep(0.5 * (2 ** attempt))
+
+        self._mark_unavailable(str(last_error) if last_error else "未知错误")
+        raise RuntimeError(f"LLM 服务调用失败: {type(last_error).__name__ if last_error else '未知错误'}")
+
+    def _mark_unavailable(self, reason: str) -> None:
+        """标记服务暂时不可用，并记录冷却截止时间。"""
+        self._available = False
+        self._error = reason
+        self._cooldown_until = time.monotonic() + 60.0
 
     async def extract_ocr_data(self, ocr_text: str) -> Dict:
         """
@@ -300,7 +335,7 @@ class LLMService:
 
 ### 碳排放概况
 - 总排放量: {total:.2f} kgCO2
-- 主要排放源: {top_source[0]} ({top_source[1]:.2f} kgCO2, 占{top_source[1]/total*100:.1f}%)
+- 主要排放源: {top_source[0]} ({top_source[1]:.2f} kgCO2, 占{(top_source[1]/total*100) if total else 0:.1f}%)
 - 排放源分布: {', '.join(f'{k}={v:.1f}' for k,v in sources.items())}
 
 ### 减排建议
@@ -316,7 +351,7 @@ class LLMService:
             "available": self.available,
             "model": config.LLM_MODEL if self.available else None,
             "base_url": config.LLM_BASE_URL if self.available else None,
-            "api_key_configured": config.LLM_API_KEY != "sk-xxx",
+            "api_key_configured": bool(config.LLM_API_KEY),
             "error": getattr(self, '_error', None) if not self.available else None
         }
 

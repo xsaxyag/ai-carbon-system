@@ -9,7 +9,7 @@ router = APIRouter()
 
 
 @router.get("/analyze")
-async def analyze(query: str = "企业碳排放情况"):
+def analyze(query: str = "企业碳排放情况"):
     """AI智能分析"""
     return {
         "query": query,
@@ -25,7 +25,7 @@ async def analyze(query: str = "企业碳排放情况"):
 
 
 @router.get("/chat")
-async def chat(message: str = "你好"):
+def chat(message: str = "你好"):
     """AI对话接口"""
     knowledge_base = {
         "碳排放": "碳排放是指人类活动产生的温室气体排放，主要包括CO2、CH4、N2O等。企业碳排放核算遵循ISO 14064标准。",

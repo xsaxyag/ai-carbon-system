@@ -57,7 +57,7 @@ class BenchmarkUpdate(BaseModel):
 # ==================== 措施 CRUD ====================
 
 @router.get("/measures")
-async def list_measures(
+def list_measures(
     industry: Optional[str] = None,
     category: Optional[str] = None,
     difficulty: Optional[str] = None,
@@ -103,7 +103,7 @@ async def list_measures(
 
 
 @router.get("/measures/{measure_id}")
-async def get_measure(measure_id: str):
+def get_measure(measure_id: str):
     """获取单条措施"""
     conn = get_db_connection()
     try:
@@ -117,7 +117,7 @@ async def get_measure(measure_id: str):
 
 
 @router.post("/measures", status_code=201)
-async def create_measure(measure: MeasureCreate):
+def create_measure(measure: MeasureCreate):
     """创建措施"""
     conn = get_db_connection()
     try:
@@ -140,7 +140,7 @@ async def create_measure(measure: MeasureCreate):
 
 
 @router.put("/measures/{measure_id}")
-async def update_measure(measure_id: str, measure: MeasureUpdate):
+def update_measure(measure_id: str, measure: MeasureUpdate):
     """更新措施"""
     conn = get_db_connection()
     try:
@@ -175,7 +175,7 @@ async def update_measure(measure_id: str, measure: MeasureUpdate):
 
 
 @router.delete("/measures/{measure_id}")
-async def delete_measure(measure_id: str, hard: bool = False):
+def delete_measure(measure_id: str, hard: bool = False):
     """删除措施（默认软删除）"""
     conn = get_db_connection()
     try:
@@ -199,7 +199,7 @@ async def delete_measure(measure_id: str, hard: bool = False):
 # ==================== 行业基准 CRUD ====================
 
 @router.get("/benchmarks")
-async def list_benchmarks():
+def list_benchmarks():
     """获取所有行业基准"""
     conn = get_db_connection()
     try:
@@ -210,7 +210,7 @@ async def list_benchmarks():
 
 
 @router.get("/benchmarks/{industry}")
-async def get_benchmark(industry: str):
+def get_benchmark(industry: str):
     """获取行业基准"""
     conn = get_db_connection()
     try:
@@ -224,7 +224,7 @@ async def get_benchmark(industry: str):
 
 
 @router.post("/benchmarks", status_code=201)
-async def create_benchmark(benchmark: BenchmarkCreate):
+def create_benchmark(benchmark: BenchmarkCreate):
     """创建行业基准"""
     conn = get_db_connection()
     try:
@@ -246,7 +246,7 @@ async def create_benchmark(benchmark: BenchmarkCreate):
 
 
 @router.put("/benchmarks/{industry}")
-async def update_benchmark(industry: str, benchmark: BenchmarkUpdate):
+def update_benchmark(industry: str, benchmark: BenchmarkUpdate):
     """更新行业基准"""
     conn = get_db_connection()
     try:
@@ -279,7 +279,7 @@ async def update_benchmark(industry: str, benchmark: BenchmarkUpdate):
 
 
 @router.delete("/benchmarks/{industry}")
-async def delete_benchmark(industry: str):
+def delete_benchmark(industry: str):
     """删除行业基准"""
     conn = get_db_connection()
     try:
@@ -297,7 +297,7 @@ async def delete_benchmark(industry: str):
 # ==================== 统计 ====================
 
 @router.get("/stats")
-async def measures_stats():
+def measures_stats():
     """措施库统计"""
     conn = get_db_connection()
     try:

@@ -12,14 +12,14 @@ router = APIRouter(tags=["智能填报向导"])
 
 
 @router.get("/industries")
-async def list_industries():
+def list_industries():
     """获取行业列表"""
     result = WizardService.get_industry_list()
     return {"success": True, "data": result}
 
 
 @router.get("/industries/{industry}")
-async def get_industry_profile(industry: str):
+def get_industry_profile(industry: str):
     """获取行业填报模板"""
     result = WizardService.get_industry_profile(industry)
     if not result:
@@ -28,23 +28,23 @@ async def get_industry_profile(industry: str):
 
 
 @router.get("/sources")
-async def list_all_sources():
+def list_all_sources():
     """获取所有排放源完整选项（带scope/单位/典型值/排放因子）"""
     result = WizardService.get_all_sources()
     return {"success": True, "data": result}
 
 
 @router.get("/regions")
-async def list_regions():
+def list_regions():
     """获取地区选项（电力排放因子按地区不同）"""
     return {"success": True, "data": REGION_OPTIONS}
 
 
 @router.post("/template")
-async def generate_template(
+def generate_template(
     industry: str = Query(..., description="行业名称"),
     company_id: int = Query(..., description="企业ID"),
-    record_date: str = Query(..., description="填报月份 YYYY-MM", regex=r"^\d{4}-(0[1-9]|1[0-2])$"),
+    record_date: str = Query(..., description="填报月份 YYYY-MM", pattern=r"^\d{4}-(0[1-9]|1[0-2])$"),
     region: str = Query("华东", description="地区"),
     user: dict = Depends(require_auth),
 ):
@@ -56,7 +56,7 @@ async def generate_template(
 
 
 @router.get("/estimate/{industry}")
-async def quick_estimate(
+def quick_estimate(
     industry: str,
     region: str = Query("华东", description="地区"),
 ):
@@ -68,7 +68,7 @@ async def quick_estimate(
 
 
 @router.get("/recommend/{company_id}")
-async def company_recommendation(
+def company_recommendation(
     company_id: int,
     user: dict = Depends(require_auth),
 ):

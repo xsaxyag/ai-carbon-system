@@ -62,7 +62,7 @@ DEVELOPMENT_STAGES = [
 
 
 @router.get("/types")
-async def get_carbon_credit_types():
+def get_carbon_credit_types():
     """获取支持的碳信用类型"""
     return {
         "types": [
@@ -83,7 +83,7 @@ async def get_carbon_credit_types():
 
 
 @router.get("/price/{credit_type}")
-async def get_carbon_credit_price(credit_type: str):
+def get_carbon_credit_price(credit_type: str):
     """获取碳信用实时价格（模拟）"""
     if credit_type.upper() not in CARBON_CREDIT_TYPES:
         raise HTTPException(status_code=404, detail="不支持的碳信用类型")
@@ -119,7 +119,7 @@ async def get_carbon_credit_price(credit_type: str):
 
 
 @router.post("/project/assess")
-async def assess_carbon_project(project_data: Dict[str, Any]):
+def assess_carbon_project(project_data: Dict[str, Any]):
     """
     评估碳资产项目开发潜力
     
@@ -219,7 +219,7 @@ async def assess_carbon_project(project_data: Dict[str, Any]):
 
 
 @router.get("/project/stages")
-async def get_development_stages():
+def get_development_stages():
     """获取碳资产开发流程阶段"""
     return {
         "stages": DEVELOPMENT_STAGES,
@@ -229,7 +229,7 @@ async def get_development_stages():
 
 
 @router.get("/portfolio")
-async def get_carbon_asset_portfolio():
+def get_carbon_asset_portfolio():
     """获取企业碳资产组合（模拟数据）"""
     # 模拟企业持有的碳资产
     assets = [
@@ -295,7 +295,7 @@ async def get_carbon_asset_portfolio():
 
 
 @router.post("/trade/simulate")
-async def simulate_carbon_trade(trade_data: Dict[str, Any]):
+def simulate_carbon_trade(trade_data: Dict[str, Any]):
     """
     模拟碳信用交易
     

@@ -1,51 +1,22 @@
-# Python
+# 敏感信息
+.env
+backend/.env
+backend/.jwt_secret
+*.key
+*.pem
+
+# 运行时数据
+backend/carbon.db
+backend/carbon.db-shm
+backend/carbon.db-wal
+backend/data/
+backend/uploads/
+backend/backups/
+backend/.pytest_cache/
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
-*.egg-info/
-dist/
-build/
 
-# Virtual Environment
-venv/
-.venv/
-env/
-
-# Database
-*.db
-*.db.backup
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS
+# 前端
+frontend/node_modules/
+frontend/dist/
 .DS_Store
-Thumbs.db
-desktop.ini
-
-# Node
-node_modules/
-dist/
-.cache/
-
-# Env files
-.env
-.env.local
-
-# Logs
-*.log
-logs/
-
-# Temp
-tmp/
-temp/
-*.tmp
-
-# Backup files
-*.bak
-*~

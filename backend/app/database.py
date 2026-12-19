@@ -1,60 +1,48 @@
 """
 数据库连接配置 - SQLite
+
+安全约定：初始化只创建表和补齐缺失列，绝不会因为一次检测异常就删除数据库。
 """
+import logging
 import sqlite3
 from pathlib import Path
-from datetime import datetime
 
-# Railway 使用 /app 目录，本地开发使用项目目录
-import os
-if os.environ.get('RAILWAY_ENVIRONMENT'):
-    DB_PATH = Path("/app/data/carbon.db")
-else:
-    DB_PATH = Path(__file__).resolve().parent.parent / "carbon.db"
-DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+from app.config import DATABASE_PATH as DB_PATH
 
-def _needs_db_reset():
-    """检测数据库是否需要重建（编码错误导致中文乱码）"""
-    if not DB_PATH.exists():
-        return False  # 数据库不存在，不需要重建
+logger = logging.getLogger(__name__)
+
+
+def _check_database_health() -> None:
+    """只做只读健康检查并记录日志，绝不删除或重建用户数据。"""
     try:
-        conn = sqlite3.connect(DB_PATH)
-        cursor = conn.cursor()
-        # 检查编码类型
-        cursor.execute("PRAGMA encoding")
-        enc = cursor.fetchone()[0]
-        cursor.execute("SELECT name FROM companies LIMIT 3")
-        rows = cursor.fetchall()
-        conn.close()
-        # 如果编码不是 UTF-8，或者有乱码数据，重建
-        if enc != 'UTF-8':
-            return True
-        # 检查是否全是问号（乱码特征）
-        for row in rows:
-            name = str(row[0])
-            if name.count('?') > 0 and len(name) < 10:  # 短名字全是问号 = 乱码
-                return True
-        return False
-    except Exception as e:
-        print(f"数据库检测异常: {e}，重建数据库...")
-        return True
+        with sqlite3.connect(DB_PATH) as conn:
+            encoding = conn.execute("PRAGMA encoding").fetchone()[0]
+            logger.info("数据库检查完成: %s (编码 %s)", DB_PATH, encoding)
+    except (sqlite3.Error, OSError) as exc:
+        # 连接失败、被占用、只读等情况都不能成为删库的理由
+        logger.warning("数据库健康检查失败，请人工排查: %s", exc)
 
-def _reset_database():
-    """删除旧数据库文件，下次 init_db 会创建新的正确编码数据库"""
-    import os
+
+def init_db() -> None:
+    """初始化数据库表（幂等，可安全重复调用）。"""
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     if DB_PATH.exists():
-        print(f"删除损坏的数据库: {DB_PATH}")
-        os.remove(DB_PATH)
-    print("将在下次启动时创建新的 UTF-8 编码数据库...")
+        _check_database_health()
 
-def init_db():
-    """初始化数据库表"""
-    # 先检测是否需要重建
-    if _needs_db_reset():
-        _reset_database()
-    
     conn = sqlite3.connect(DB_PATH)
-    conn.execute("PRAGMA encoding = 'UTF-8'")
+    try:
+        conn.execute("PRAGMA encoding = 'UTF-8'")
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.execute("PRAGMA busy_timeout = 5000")
+        _create_schema_and_seed(conn)
+        conn.commit()
+    finally:
+        conn.close()
+    logger.info("数据库初始化完成: %s", DB_PATH)
+
+
+def _create_schema_and_seed(conn: sqlite3.Connection) -> None:
+    """创建表结构并补齐种子数据；由 init_db 在事务中调用。"""
     cursor = conn.cursor()
     
     # 企业表
@@ -204,6 +192,22 @@ def init_db():
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_alert_history_company ON alert_history(company_id)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_alert_history_created ON alert_history(created_at)')
 
+    # 碳配额表（配额风险预警依赖，旧版服务引用了它却从未建表）
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS carbon_quota (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            company_id INTEGER NOT NULL,
+            year INTEGER NOT NULL,
+            quota_amount REAL DEFAULT 0,
+            used_amount REAL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(company_id, year),
+            FOREIGN KEY (company_id) REFERENCES companies(id)
+        )
+    """)
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_quota_company_year ON carbon_quota(company_id, year)')
+
     # 产品碳足迹表
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS product_footprints (
@@ -245,20 +249,182 @@ def init_db():
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_fs_product ON footprint_stages(product_id)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_fs_stage ON footprint_stages(stage)')
 
+    # ===== 智能升级 v4.0：AI碳管家 + 个性化工作空间 =====
+
+    # 用户偏好/空间配置（按用户隔离；未登录用 'guest'）
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_profiles (
+            user_key TEXT PRIMARY KEY,
+            theme TEXT DEFAULT 'aurora',
+            layout TEXT DEFAULT '[]',
+            widgets TEXT DEFAULT '[]',
+            settings TEXT DEFAULT '{}',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+
+    # 用户自定义任务（待办/自动化任务）
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_key TEXT NOT NULL,
+            title TEXT NOT NULL,
+            task_type TEXT DEFAULT 'todo',
+            status TEXT DEFAULT 'todo',
+            priority TEXT DEFAULT 'normal',
+            due_date TEXT,
+            notes TEXT,
+            payload TEXT DEFAULT '{}',
+            sort_order INTEGER DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            completed_at TEXT
+        )
+    """)
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_wt_user ON workspace_tasks(user_key)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_wt_status ON workspace_tasks(status)')
+
+    # 用户目标（碳目标/工作目标）
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_goals (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_key TEXT NOT NULL,
+            title TEXT NOT NULL,
+            metric TEXT DEFAULT 'custom',
+            target_value REAL DEFAULT 0,
+            current_value REAL DEFAULT 0,
+            unit TEXT DEFAULT '',
+            deadline TEXT,
+            status TEXT DEFAULT 'active',
+            notes TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_wg_user ON workspace_goals(user_key)')
+
+    # AI 主动生成的洞察/建议
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS ai_insights (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_key TEXT NOT NULL DEFAULT 'guest',
+            company_id INTEGER,
+            category TEXT NOT NULL,
+            severity TEXT DEFAULT 'info',
+            title TEXT NOT NULL,
+            detail TEXT,
+            action TEXT,
+            action_data TEXT DEFAULT '{}',
+            is_read INTEGER DEFAULT 0,
+            is_done INTEGER DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_ins_user ON ai_insights(user_key)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_ins_done ON ai_insights(is_done)')
+
+    # 智能录入候选（AI 解析后待用户确认的记录）
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS smart_drafts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_key TEXT NOT NULL DEFAULT 'guest',
+            company_id INTEGER,
+            source TEXT DEFAULT 'text',
+            raw_text TEXT,
+            parsed_data TEXT NOT NULL,
+            confidence REAL DEFAULT 0,
+            validation TEXT DEFAULT '{}',
+            status TEXT DEFAULT 'pending',
+            carbon_record_id INTEGER,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            reviewed_at TEXT
+        )
+    """)
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_draft_user ON smart_drafts(user_key)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_draft_status ON smart_drafts(status)')
+
+    # 用户动态/活动流
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS activity_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_key TEXT NOT NULL DEFAULT 'guest',
+            action TEXT NOT NULL,
+            target TEXT,
+            detail TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_act_user ON activity_log(user_key)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_act_created ON activity_log(created_at)')
+
+    # 自定义快捷操作
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS workspace_shortcuts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_key TEXT NOT NULL,
+            label TEXT NOT NULL,
+            icon TEXT DEFAULT 'Star',
+            route TEXT,
+            color TEXT DEFAULT '#3b82f6',
+            sort_order INTEGER DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_ws_user ON workspace_shortcuts(user_key)')
+
+    # 兼容性迁移：老库没有 token_version 列时补齐（用于改密后吊销旧令牌）
+    columns = {row[1] for row in cursor.execute("PRAGMA table_info(users)")}
+    if "token_version" not in columns:
+        cursor.execute("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 0")
+
     # 种子数据迁移
     _seed_measures(cursor)
     _seed_benchmarks(cursor)
     _seed_emission_factors(cursor)
-    _seed_product_footprint_tables(cursor)
-    
-    conn.commit()
-    conn.close()
-    print(f"数据库初始化完成: {DB_PATH}")
+    _seed_workspace_defaults(cursor)
 
-def get_db_connection():
-    """获取数据库连接"""
-    conn = sqlite3.connect(DB_PATH)
+
+def _seed_workspace_defaults(cursor: sqlite3.Connection) -> None:
+    """为新用户补齐默认工作空间数据（幂等，不覆盖用户已有内容）。"""
+    # 默认快捷方式：仅当该用户没有任何快捷方式时初始化
+    cursor.execute('SELECT COUNT(*) FROM workspace_shortcuts WHERE user_key = ?', ('guest',))
+    if cursor.fetchone()[0] == 0:
+        defaults = [
+            ('录入碳数据', 'Coin', '/carbon', '#10b981', 0),
+            ('AI碳管家', 'Promotion', '/ai-butler', '#8b5cf6', 1),
+            ('拍照识别票据', 'Camera', '/ocr', '#f59e0b', 2),
+            ('智能填报', 'Guide', '/wizard', '#3b82f6', 3),
+            ('生成报告', 'Document', '/report', '#ef4444', 4),
+            ('降碳优化', 'TrendCharts', '/optimization', '#06b6d4', 5),
+        ]
+        for label, icon, route, color, order in defaults:
+            cursor.execute(
+                'INSERT INTO workspace_shortcuts (user_key, label, icon, route, color, sort_order) VALUES (?,?,?,?,?,?)',
+                ('guest', label, icon, route, color, order),
+            )
+    # 默认示例任务
+    cursor.execute('SELECT COUNT(*) FROM workspace_tasks WHERE user_key = ?', ('guest',))
+    if cursor.fetchone()[0] == 0:
+        samples = [
+            ('完善企业基础信息', 'todo', 'high', '请先在企业管理和公司信息中补全行业、规模等信息', 0),
+            ('录入本月能源消耗数据', 'todo', 'high', '支持拍照识别票据或让 AI 碳管家帮你快速录入', 1),
+            ('查看碳排放分析报告', 'todo', 'normal', '录入数据后查看排放结构与减排建议', 2),
+        ]
+        for title, ttype, priority, notes, order in samples:
+            cursor.execute(
+                'INSERT INTO workspace_tasks (user_key, title, task_type, priority, notes, sort_order) VALUES (?,?,?,?,?,?)',
+                ('guest', title, ttype, priority, notes, order),
+            )
+
+
+
+def get_db_connection() -> sqlite3.Connection:
+    """获取数据库连接；调用方应使用 with 或 try/finally 关闭。"""
+    conn = sqlite3.connect(DB_PATH, timeout=10)
     conn.execute("PRAGMA encoding = 'UTF-8'")
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 5000")
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -404,7 +570,5 @@ def _seed_emission_factors(cursor):
     print(f'种子数据: 已迁移 {len(factors)} 条排放因子')
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     init_db()
-
-def _seed_product_footprint_tables(cursor):
-    pass  # Product footprint tables already created above

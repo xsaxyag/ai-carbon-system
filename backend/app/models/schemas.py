@@ -1,7 +1,7 @@
 """
 碳数据模型定义
 """
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import Optional, List
 from datetime import datetime
 from enum import Enum
@@ -51,10 +51,7 @@ class Company(CompanyBase):
     created_at: datetime
     updated_at: Optional[datetime] = None
     
-    class Config:
-        from_attributes = True
-
-import re
+    model_config = ConfigDict(from_attributes=True)
 
 class CarbonRecordBase(BaseModel):
     """碳排放记录基础"""
@@ -64,6 +61,9 @@ class CarbonRecordBase(BaseModel):
     emission_source: EmissionSource = Field(..., description="排放源类型")
     quantity: float = Field(..., gt=0, description="消耗量（必须大于0）")
     unit: str = Field(..., min_length=1, max_length=20, description="单位")
+    # 旧版缺失这两个字段，导致客户端传入后被静默丢弃
+    region: str = Field("默认", max_length=50, description="地区（影响电力排放因子）")
+    notes: Optional[str] = Field(None, max_length=500, description="备注")
 
 class CarbonRecordCreate(CarbonRecordBase):
     """创建碳排放记录"""
@@ -76,8 +76,7 @@ class CarbonRecord(CarbonRecordBase):
     emission_factor: float = Field(..., description="排放因子")
     created_at: datetime
     
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 class CarbonSummary(BaseModel):
     """碳排放汇总"""

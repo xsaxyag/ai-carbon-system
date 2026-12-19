@@ -6,6 +6,19 @@
 from app.models.schemas import CarbonScope, EmissionSource
 from app.database import get_db_connection
 from typing import Optional
+import logging
+
+logger = logging.getLogger(__name__)
+
+# 仅当用户填报的单位在因子库中没有对应项时才执行换算。
+# 典型场景：MWh  electricity -> kWh（×1000）、t -> kg（×1000）。
+UNIT_CONVERSIONS = {
+    "MWh": ("kWh", 1000.0),
+    "mwh": ("kWh", 1000.0),
+    "GWh": ("kWh", 1_000_000.0),
+    "TJ": ("GJ", 1000.0),
+    "t": ("kg", 1000.0),
+}
 
 # 碳排放因子数据库（单位：kgCO2/单位）
 # 数据来源：GB/T 32150-2015、IPCC 2019
@@ -72,12 +85,13 @@ EMISSION_FACTORS = {
         "t": 20,
     },
     # Scope3: 采购商品（估算均值）
+    # 口径统一：kgCO2 / 元（EEIO 估算），填报金额请以“元”为单位
     EmissionSource.PURCHASED_OFFICE: {
-        "CNY": 0.0028, # 万元（按采购额×排放系数）
+        "CNY": 0.0028,
         "¥": 0.0028,
     },
     EmissionSource.PURCHASED_EQUIPMENT: {
-        "CNY": 0.0055, # 万元
+        "CNY": 0.0055,
         "¥": 0.0055,
     },
 }
@@ -95,45 +109,45 @@ REGIONAL_ELECTRICITY_FACTORS = {
 
 
 def get_factor_from_db(emission_source: str, unit: str, region: str = '全国', year: int = None) -> Optional[float]:
-    """从数据库获取排放因子"""
+    """从数据库获取排放因子（地区优先，其次全国最新年份）。"""
     try:
-        conn = get_db_connection()
-        cursor = conn.cursor()
-        query = "SELECT factor FROM emission_factors WHERE emission_source = ? AND unit = ? AND is_active = 1"
-        params = [emission_source, unit]
-        if region and region != '全国':
-            # 先查地区，没有再查全国
-            cursor.execute(query + " AND region = ? ORDER BY year DESC LIMIT 1", params + [region])
-            row = cursor.fetchone()
-            if row:
-                conn.close()
-                return row[0]
-        if year:
-            cursor.execute(query + " AND region = '全国' AND year = ? LIMIT 1", params + [year])
-        else:
-            cursor.execute(query + " AND region = '全国' ORDER BY year DESC LIMIT 1", params)
-        row = cursor.fetchone()
-        conn.close()
-        return row[0] if row else None
-    except Exception:
+        with get_db_connection() as conn:
+            query = "SELECT factor FROM emission_factors WHERE emission_source = ? AND unit = ? AND is_active = 1"
+            params = [emission_source, unit]
+            if region and region != '全国':
+                row = conn.execute(
+                    query + " AND region = ? ORDER BY year DESC LIMIT 1", params + [region]
+                ).fetchone()
+                if row:
+                    return row[0]
+            if year:
+                row = conn.execute(
+                    query + " AND region = '全国' AND year = ? LIMIT 1", params + [year]
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    query + " AND region = '全国' ORDER BY year DESC LIMIT 1", params
+                ).fetchone()
+            return row[0] if row else None
+    except Exception as exc:
+        # 数据库故障必须可观测，但计算层仍可回退到内置因子
+        logger.warning("查询排放因子失败(%s/%s): %s", emission_source, unit, exc)
         return None
 
 
 def get_all_factors_from_db(emission_source: str) -> dict:
     """从数据库获取某排放源的所有单位-因子对"""
     try:
-        conn = get_db_connection()
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT unit, factor FROM emission_factors WHERE emission_source = ? AND is_active = 1 AND region = '全国' ORDER BY year DESC",
-            (emission_source,)
-        )
-        rows = cursor.fetchall()
-        conn.close()
+        with get_db_connection() as conn:
+            rows = conn.execute(
+                "SELECT unit, factor FROM emission_factors WHERE emission_source = ? "
+                "AND is_active = 1 AND region = '全国' ORDER BY year DESC",
+                (emission_source,),
+            ).fetchall()
         if rows:
             return {row[0]: row[1] for row in rows}
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.warning("查询排放因子列表失败(%s): %s", emission_source, exc)
     return {}
 
 def get_electricity_factor(region: str = "默认") -> float:
@@ -165,31 +179,52 @@ def calculate_co2_emission(
         }
     """
     key = emission_source.value if isinstance(emission_source, EmissionSource) else emission_source
-    
-    # 优先从数据库获取排放因子
-    factor = get_factor_from_db(key, unit, region)
-    if factor is None:
-        # 回退到硬编码
+    scope_key = scope.value if isinstance(scope, CarbonScope) else scope
+
+    def lookup(target_unit: str) -> Optional[float]:
+        """按 数据库 > 内置因子 的顺序精确匹配单位。"""
+        db_factor = get_factor_from_db(key, target_unit, region)
+        if db_factor is not None:
+            return db_factor
         factors = EMISSION_FACTORS.get(key, {})
-        factor = factors.get(unit)
-        if factor is None:
-            for u, f in factors.items():
-                if unit.lower().startswith(u.lower().strip()):
-                    factor = f
-                    break
-            if factor is None:
-                factor = list(factors.values())[0] if factors else 0
-    
+        for known_unit, value in factors.items():
+            if known_unit.lower() == target_unit.lower():
+                return value
+        return None
+
+    factor = lookup(unit)
+    effective_quantity = quantity
+    effective_unit = unit
+
+    # 单位换算只在精确匹配失败时执行，避免改变 't' 等已有专用因子的口径
+    if factor is None and unit in UNIT_CONVERSIONS:
+        converted_unit, multiplier = UNIT_CONVERSIONS[unit]
+        converted_factor = lookup(converted_unit)
+        if converted_factor is not None:
+            effective_quantity = quantity * multiplier
+            effective_unit = converted_unit
+            factor = converted_factor
+
+    if factor is None:
+        # 旧版会静默取第一个因子，导致未知单位算出完全错误的结果
+        raise ValueError(
+            f"排放源 {key} 不支持单位 {unit!r}；可用单位: "
+            f"{sorted(EMISSION_FACTORS.get(key, {}).keys())}"
+        )
+
     # scope3供应链排放系数调整
-    if scope == CarbonScope.SCOPE3 and factor > 0:
+    if scope_key == CarbonScope.SCOPE3.value and factor > 0:
         factor = round(factor * 1.2, 4)
-    
-    co2_emission = quantity * factor
-    
+
+    co2_emission = effective_quantity * factor
+
     return {
         "co2_emission": round(co2_emission, 4),
         "emission_factor": factor,
-        "unit": "kgCO2"
+        "unit": "kgCO2",
+        # 新增字段仅在发生换算时提供，原调用方忽略即可
+        **({"source_unit": effective_unit, "source_quantity": round(effective_quantity, 4)}
+           if effective_unit != unit else {}),
     }
 
 def calculate_scope2_electricity(

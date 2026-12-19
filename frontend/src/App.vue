@@ -1,7 +1,7 @@
 <template>
   <el-container class="app-container">
     <!-- 侧边栏 - 仅在非公共页面显示 -->
-    <el-aside v-if="!isPublicPage" width="200px">
+    <el-aside v-if="!isPublicPage" width="224px">
       <div class="logo">
         <el-icon :size="24"><DataBoard /></el-icon>
         <span>AI碳枢算</span>
@@ -9,13 +9,20 @@
       <el-menu
         :default-active="$route.path"
         router
-        background-color="#1a1a2e"
         text-color="#fff"
         active-text-color="#409eff"
       >
         <el-menu-item index="/dashboard">
           <el-icon><DataBoard /></el-icon>
           <span>Dashboard</span>
+        </el-menu-item>
+        <el-menu-item index="/ai-butler">
+          <el-icon><MagicStick /></el-icon>
+          <span>AI碳管家</span>
+        </el-menu-item>
+        <el-menu-item index="/workspace">
+          <el-icon><SetUp /></el-icon>
+          <span>我的工作台</span>
         </el-menu-item>
         <el-menu-item index="/carbon">
           <el-icon><Coin /></el-icon>
@@ -66,12 +73,12 @@
           <span>AI智能顾问</span>
         </el-menu-item>
 
-        <el-divider style="margin: 8px 0; border-color: #2d2d4a;" />
+        <div class="menu-divider"></div>
 
-        <div class="menu-title" style="padding: 8px 20px; color: #909399; font-size: 12px;">3D可视化大屏</div>
+        <div class="menu-title">3D可视化大屏</div>
         
         <el-menu-item index="/3d-dashboard">
-          <el-icon><DataBoard /></el-icon>
+          <el-icon><DataAnalysis /></el-icon>
           <span>碳全景3D</span>
         </el-menu-item>
         <el-menu-item index="/foot-print-3d">
@@ -92,12 +99,12 @@
         </el-menu-item>
         <el-menu-item index="/site-map-3d">
           <el-icon><MapLocation /></el-icon>
-          <span>园区地图3D</span>
+          <span>园区数字孪生</span>
         </el-menu-item>
       </el-menu>
 
       <div class="sidebar-user" v-if="currentUser">
-        <el-divider style="margin: 8px 0; border-color: #2d2d4a;" />
+        <div class="menu-divider"></div>
         <div class="user-info">
           <el-icon><User /></el-icon>
           <span class="user-name">{{ currentUser.username }}</span>
@@ -138,7 +145,7 @@ import {
   DataBoard, Coin, Camera, OfficeBuilding, Document,
   ScaleToOriginal, Bell, TrendCharts, Wallet, Box, Guide,
   FolderOpened, Promotion, Share, Lightning, MapLocation,
-  User, SwitchButton
+  User, SwitchButton, MagicStick, SetUp, DataAnalysis
 } from '@element-plus/icons-vue'
 
 const router = useRouter()
@@ -194,61 +201,125 @@ body {
 }
 
 .el-aside {
-  background: #1a1a2e;
+  background: #15152b;
   color: #fff;
   display: flex;
   flex-direction: column;
+  border-right: 1px solid rgba(255,255,255,0.04);
 }
 
 .logo {
-  height: 60px;
+  height: 64px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  font-size: 18px;
-  font-weight: bold;
-  color: #409eff;
-  border-bottom: 1px solid #2d2d4a;
+  gap: 10px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: .5px;
+  color: #e8f3ff;
+  background: linear-gradient(135deg, rgba(64,158,255,.18), rgba(64,158,255,.02));
+  border-bottom: 1px solid rgba(255,255,255,.06);
   flex-shrink: 0;
+}
+.logo .el-icon { color: #409eff; }
+
+.menu-divider {
+  height: 1px;
+  background: rgba(255,255,255,.07);
+  margin: 10px 14px !important;
+  border: none;
+}
+
+.menu-title {
+  padding: 16px 14px 6px;
+  color: rgba(180,195,220,.48);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 1.4px;
+  user-select: none;
 }
 
 .el-menu {
   border-right: none;
   flex: 1;
+  background: transparent !important;
+  padding: 10px 10px 16px;
+  overflow-y: auto;
 }
+.el-menu::-webkit-scrollbar { width: 4px; }
+.el-menu::-webkit-scrollbar-thumb { background: rgba(255,255,255,.12); border-radius: 2px; }
 
 .el-menu-item {
-  height: 50px;
-  line-height: 50px;
+  height: 42px;
+  line-height: 42px;
+  margin: 3px 0;
+  padding: 0 14px !important;
+  border-radius: 8px !important;
+  color: rgba(235,240,250,.70) !important;
+  background: transparent !important;
+  border-bottom: none !important;
+  font-size: 13.5px;
+  transition: background .18s ease, color .18s ease, transform .18s ease;
+  position: relative;
+  user-select: none;
 }
-
+.el-menu-item .el-icon {
+  font-size: 17px;
+  margin-right: 10px;
+  color: rgba(160,180,210,.65);
+  transition: color .18s ease, transform .18s ease;
+}
 .el-menu-item:hover {
-  background: #2d2d4a !important;
+  background: rgba(255,255,255,.06) !important;
+  color: #fff !important;
 }
+.el-menu-item:hover .el-icon { color: #9fcbff; transform: scale(1.08); }
+.el-menu-item:active { transform: scale(.98); }
+.el-menu-item.is-active {
+  background: linear-gradient(90deg, rgba(64,158,255,.22), rgba(64,158,255,.05)) !important;
+  color: #8ecbff !important;
+  font-weight: 600;
+  border-bottom: none !important;
+}
+.el-menu-item.is-active::before {
+  content: '';
+  position: absolute;
+  left: -10px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: #409eff;
+  box-shadow: 0 0 8px rgba(64,158,255,.6);
+}
+.el-menu-item.is-active .el-icon { color: #8ecbff; }
 
 .sidebar-user {
-  padding: 8px 16px 16px;
+  padding: 12px 18px 18px;
   flex-shrink: 0;
+  background: rgba(0,0,0,.12);
 }
 
 .user-info {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   color: #fff;
   font-size: 14px;
 }
+
+.user-info .el-icon { color: rgba(160,180,210,.75); }
 
 .user-name {
   font-weight: 600;
 }
 
 .user-company {
-  color: #909399;
+  color: rgba(180,195,220,.48);
   font-size: 12px;
   margin-top: 2px;
-  padding-left: 22px;
+  padding-left: 24px;
 }
 
 .el-header {

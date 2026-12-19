@@ -11,7 +11,7 @@ router = APIRouter()
 
 
 @router.get("/network")
-async def get_supply_chain_network():
+def get_supply_chain_network():
     """获取供应链网络图数据（用于3D力导向图）"""
     nodes = [
         # Tier 1: 核心企业
@@ -51,7 +51,7 @@ async def get_supply_chain_network():
 
 
 @router.get("/suppliers")
-async def get_suppliers(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
+def get_suppliers(page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
     """供应商列表（分页）"""
     all_suppliers = [
         {"id": "s1", "name": "鑫达钢材集团", "tier": 2, "emissions": 320.5, "carbon_intensity": 2.10, "risk": "high", "certified": True},
@@ -74,7 +74,7 @@ async def get_suppliers(page: int = Query(1, ge=1), page_size: int = Query(20, g
 
 
 @router.get("/supplier/{supplier_id}/detail")
-async def get_supplier_detail(supplier_id: str):
+def get_supplier_detail(supplier_id: str):
     """单个供应商详情"""
     # 12个月排放趋势：模拟减排效果，逐月下降约2%
     trend_12m = []
@@ -100,7 +100,7 @@ async def get_supplier_detail(supplier_id: str):
 
 
 @router.get("/reduction-paths")
-async def get_reduction_paths():
+def get_reduction_paths():
     """碳减排推荐路径"""
     return {
         "paths": [

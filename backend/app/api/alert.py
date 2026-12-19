@@ -19,7 +19,7 @@ class ThresholdUpdate(BaseModel):
 
 
 @router.get("/check/{company_id}/")
-async def check_alerts(company_id: int):
+def check_alerts(company_id: int):
     """检查企业碳排放预警"""
     # 获取企业自定义阈值
     custom_thresholds = AlertService.get_company_thresholds(company_id)
@@ -30,13 +30,13 @@ async def check_alerts(company_id: int):
 
 
 @router.get("/thresholds/{company_id}/")
-async def get_thresholds(company_id: int):
+def get_thresholds(company_id: int):
     """获取企业预警阈值"""
     return AlertService.get_company_thresholds(company_id)
 
 
 @router.put("/thresholds/{company_id}/")
-async def update_thresholds(company_id: int, thresholds: ThresholdUpdate):
+def update_thresholds(company_id: int, thresholds: ThresholdUpdate):
     """更新企业预警阈值"""
     update_data = {k: v for k, v in thresholds.model_dump().items() if v is not None}
     if not update_data:
@@ -45,12 +45,12 @@ async def update_thresholds(company_id: int, thresholds: ThresholdUpdate):
 
 
 @router.get("/history/{company_id}/")
-async def get_alert_history(company_id: int, limit: int = 30):
+def get_alert_history(company_id: int, limit: int = 30):
     """获取预警历史"""
     return AlertService.get_alert_history(company_id, limit)
 
 
 @router.get("/default-thresholds/")
-async def get_default_thresholds():
+def get_default_thresholds():
     """获取默认预警阈值"""
     return AlertService.DEFAULT_THRESHOLDS

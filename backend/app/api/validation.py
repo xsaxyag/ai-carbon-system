@@ -34,7 +34,7 @@ class QuickCheckRequest(BaseModel):
 
 
 @router.post("/validate/")
-async def validate_record(req: ValidateRequest):
+def validate_record(req: ValidateRequest):
     """全量校验单条碳数据记录（含环比/同比/重复检测）"""
     result = ValidationService.full_validate(
         company_id=req.company_id,
@@ -51,7 +51,7 @@ async def validate_record(req: ValidateRequest):
 
 
 @router.post("/validate/batch/")
-async def batch_validate(req: BatchValidateRequest):
+def batch_validate(req: BatchValidateRequest):
     """批量校验多条碳数据记录"""
     results = []
     for i, record in enumerate(req.records):
@@ -82,7 +82,7 @@ async def batch_validate(req: BatchValidateRequest):
 
 
 @router.post("/validate/quick/")
-async def quick_validate(req: QuickCheckRequest):
+def quick_validate(req: QuickCheckRequest):
     """快速校验（仅格式/范围校验，不查数据库）"""
     checks = []
 
@@ -118,7 +118,7 @@ async def quick_validate(req: QuickCheckRequest):
 
 
 @router.get("/rules/")
-async def get_validation_rules():
+def get_validation_rules():
     """获取校验规则说明（前端展示用）"""
     return {
         "success": True,
@@ -139,7 +139,7 @@ async def get_validation_rules():
 
 
 @router.get("/source-options/")
-async def get_source_options(scope: Optional[str] = None):
+def get_source_options(scope: Optional[str] = None):
     """获取排放源选项（含合法单位）"""
     if scope:
         sources = SCOPE_SOURCE_MAP.get(scope, set())

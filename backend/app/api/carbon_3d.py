@@ -11,7 +11,7 @@ router = APIRouter()
 
 
 @router.get("/dashboard")
-async def get_3d_dashboard():
+def get_3d_dashboard():
     """3D碳全景大屏 - 全局数据"""
     # 月度趋势：模拟减排效果，排放量逐月下降约2%
     monthly_trend = []
@@ -68,7 +68,7 @@ async def get_3d_dashboard():
 
 
 @router.get("/scope-distribution")
-async def get_scope_distribution():
+def get_scope_distribution():
     """Scope1/2/3详细分布（用于3D饼图）"""
     return {
         "scope1": {
@@ -100,7 +100,7 @@ async def get_scope_distribution():
 
 
 @router.get("/realtime-emissions")
-async def get_realtime_emissions():
+def get_realtime_emissions():
     """实时排放数据流（用于3D场景实时更新）"""
     now = datetime.now()
     hour = now.hour
@@ -140,7 +140,7 @@ async def get_realtime_emissions():
 
 
 @router.get("/heatmap-data")
-async def get_heatmap_data():
+def get_heatmap_data():
     """热力图数据网格（用于3D热力效果）"""
     grid_size = 20
     heatmap = []

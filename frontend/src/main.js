@@ -5,6 +5,8 @@ import 'element-plus/dist/index.css'
 import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import App from './App.vue'
 import Dashboard from './views/Dashboard.vue'
+import Workspace from './views/Workspace.vue'
+import SmartButler from './views/SmartButler.vue'
 import CarbonEntry from './views/CarbonEntry.vue'
 import OCRUpload from './views/OCRUpload.vue'
 import CompanyManage from './views/CompanyManage.vue'
@@ -27,6 +29,8 @@ const routes = [
   { path: '/login', name: 'Login', component: Login, meta: { public: true } },
   { path: '/', name: 'LandingPage', component: LandingPage, meta: { public: true } },
   { path: '/dashboard', name: 'Dashboard', component: Dashboard },
+  { path: '/workspace', name: 'Workspace', component: Workspace },
+  { path: '/ai-butler', name: 'SmartButler', component: SmartButler },
   { path: '/carbon', name: 'CarbonEntry', component: CarbonEntry },
   { path: '/ocr', name: 'OCRUpload', component: OCRUpload },
   { path: '/company', name: 'CompanyManage', component: CompanyManage },
@@ -39,13 +43,20 @@ const routes = [
   { path: '/wizard', name: 'CarbonWizard', component: CarbonWizard },
   { path: '/compare', name: 'CompanyCompare', component: CompanyCompare },
   { path: '/price-alert', name: 'PriceAlert', component: PriceAlert },
-  // 3D可视化组件 - 懒加载（代码分割）
-  { path: '/3d-dashboard', name: 'Carbon3DDashboard', component: () => import('./views/Carbon3DDashboard.vue') },
-  { path: '/foot-print-3d', name: 'CarbonFootprint3D', component: () => import('./views/CarbonFootprint3D.vue') },
-  { path: '/digital-twin', name: 'DigitalTwinFactory', component: () => import('./views/DigitalTwinFactory.vue') },
-  { path: '/supply-chain', name: 'SupplyChainGraph', component: () => import('./views/SupplyChainGraph.vue') },
-  { path: '/energy-synergy', name: 'EnergySynergy', component: () => import('./views/EnergySynergy.vue') },
-  { path: '/site-map-3d', name: 'SiteMap3D', component: () => import('./views/SiteMap3D.vue') },
+  // 3D可视化组件 - 具象数字孪生（懒加载）
+  { path: '/3d-dashboard', name: 'CarbonPanorama', component: () => import('./views/CarbonPanorama.vue') },
+  { path: '/foot-print-3d', name: 'FootprintJourney', component: () => import('./views/FootprintJourney.vue') },
+  { path: '/digital-twin', name: 'FactoryTwin', component: () => import('./views/FactoryTwin.vue') },
+  { path: '/supply-chain', name: 'SupplyChainNetwork', component: () => import('./views/SupplyChainNetwork.vue') },
+  { path: '/energy-synergy', name: 'EnergySynergyHub', component: () => import('./views/EnergySynergyHub.vue') },
+  // 旧版3D页面保留（如需回溯）
+  { path: '/3d-dashboard-legacy', component: () => import('./views/Carbon3DDashboard.vue') },
+  { path: '/foot-print-3d-legacy', component: () => import('./views/CarbonFootprint3D.vue') },
+  { path: '/digital-twin-legacy', component: () => import('./views/DigitalTwinFactory.vue') },
+  { path: '/supply-chain-legacy', component: () => import('./views/SupplyChainGraph.vue') },
+  { path: '/energy-synergy-legacy', component: () => import('./views/EnergySynergy.vue') },
+  { path: '/site-map-3d', name: 'ParkDigitalTwin', component: () => import('./views/ParkDigitalTwin.vue') },
+  { path: '/site-map-legacy', name: 'SiteMap3DLegacy', component: () => import('./views/SiteMap3D.vue') },
   // 静态内容页面（Footer 链接）
   { path: '/static/:slug', name: 'StaticPage', component: () => import('./views/StaticPage.vue'), meta: { public: true } }
 ]

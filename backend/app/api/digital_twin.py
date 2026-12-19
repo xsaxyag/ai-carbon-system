@@ -11,7 +11,7 @@ router = APIRouter()
 
 
 @router.get("/factory/zones")
-async def get_factory_zones():
+def get_factory_zones():
     """获取工厂各区域数据（用于3D数字孪生场景）"""
     zones = [
         {"id": "prod_a", "name": "生产车间A区", "type": "production_line", "position": {"x": -30, "y": 0, "z": 20}, "emissions": 320.5, "power_consumption": 1850.2, "status": "operating"},
@@ -33,7 +33,7 @@ async def get_factory_zones():
 
 
 @router.get("/factory/emissions")
-async def get_factory_emissions(hours: int = Query(24, ge=1, le=168)):
+def get_factory_emissions(hours: int = Query(24, ge=1, le=168)):
     """获取工厂实时排放数据（按区域/时间）"""
     now = datetime.now()
     timeline = []
@@ -93,7 +93,7 @@ async def get_factory_emissions(hours: int = Query(24, ge=1, le=168)):
 
 
 @router.get("/factory/energy-flow")
-async def get_energy_flow():
+def get_energy_flow():
     """获取能源流向数据（用于3D能源流动画）"""
     return {
         "nodes": [
@@ -122,7 +122,7 @@ async def get_energy_flow():
 
 
 @router.get("/factory/alerts")
-async def get_factory_alerts():
+def get_factory_alerts():
     """工厂级预警信息"""
     return {
         "alerts": [

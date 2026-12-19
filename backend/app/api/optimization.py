@@ -190,8 +190,8 @@ class NSGA3Optimizer:
         # 选择满足预算约束的最优解
         feasible = [(i, obj) for i, obj in enumerate(objectives) if obj[3] == 0]
         if feasible:
-            # 选择减排量最大的
-            best_idx = min(feasible, key=lambda x: x[1][2])[0]
+            # objectives[1] = -reduction，取最小值即减排量最大
+            best_idx = min(feasible, key=lambda x: x[1][1])[0]
             return population[best_idx]
         
         return population[0]
@@ -229,6 +229,8 @@ class NSGA3Optimizer:
     def _crossover(self, parent1, parent2):
         """交叉"""
         n = len(parent1)
+        if n < 2:
+            return list(parent1)
         point = random.randint(1, n - 1)
         return parent1[:point] + parent2[point:]
     
@@ -242,7 +244,7 @@ class NSGA3Optimizer:
 # ==================== API 端点 ====================
 
 @router.get("/measures/{industry}")
-async def get_industry_measures(industry: str):
+def get_industry_measures(industry: str):
     """获取行业可用降碳措施"""
     measures = _get_measures_from_db(industry)
     
@@ -271,7 +273,7 @@ async def get_industry_measures(industry: str):
     return result
 
 @router.get("/benchmark/{industry}", response_model=IndustryBenchmark)
-async def get_industry_benchmark(industry: str):
+def get_industry_benchmark(industry: str):
     """获取行业基准数据"""
     row = _get_benchmark_from_db(industry)
     if not row:
@@ -286,7 +288,7 @@ async def get_industry_benchmark(industry: str):
     )
 
 @router.post("/optimize", response_model=OptimizationResult)
-async def optimize_carbon_reduction(request: OptimizationRequest):
+def optimize_carbon_reduction(request: OptimizationRequest):
     """执行降碳优化"""
     # 获取行业措施
     measures = _get_measures_from_db(request.industry)
@@ -342,7 +344,7 @@ async def optimize_carbon_reduction(request: OptimizationRequest):
     )
 
 @router.get("/recommend/{company_id}")
-async def recommend_measures(company_id: int, budget: float = 50.0):
+def recommend_measures(company_id: int, budget: float = 50.0):
     """推荐降碳措施（简化接口）"""
     # 简化：默认制造业
     measures = _get_measures_from_db("制造业")

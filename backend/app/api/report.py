@@ -14,7 +14,7 @@ from app.services.iso_report_generator import iso_report_generator
 router = APIRouter()
 
 @router.get("/report/{company_id}/")
-async def generate_report(company_id: int, report_type: str = "monthly"):
+def generate_report(company_id: int, report_type: str = "monthly"):
     """
     生成碳排放报告
     
@@ -100,7 +100,7 @@ async def generate_report(company_id: int, report_type: str = "monthly"):
     }
 
 @router.get("/export/{company_id}/")
-async def export_report(company_id: int, format: str = "json"):
+def export_report(company_id: int, format: str = "json"):
     """导出报告 (json/csv)"""
     # 获取报告数据
     conn = get_db_connection()
@@ -165,7 +165,7 @@ async def export_pdf_report(company_id: int, report_type: str = "monthly"):
 
 
 @router.get("/compare/")
-async def compare_companies(company_ids: str):
+def compare_companies(company_ids: str):
     """
     多企业碳排放对比
     
@@ -257,7 +257,7 @@ async def compare_companies(company_ids: str):
     }
 
 @router.get("/export-excel/{company_id}/")
-async def export_excel_report(company_id: int, report_type: str = "monthly"):
+def export_excel_report(company_id: int, report_type: str = "monthly"):
     """导出Excel碳排报告"""
     try:
         excel_bytes = generate_excel_report(company_id, report_type)
@@ -284,7 +284,7 @@ async def export_excel_report(company_id: int, report_type: str = "monthly"):
 
 
 @router.get("/export-iso14064/{company_id}/")
-async def export_iso14064_report(company_id: int, report_period: str = "2025年度"):
+def export_iso14064_report(company_id: int, report_period: str = "2025年度"):
     """
     导出ISO 14064-1标准组织碳盘查报告
     
@@ -357,7 +357,7 @@ async def export_iso14064_report(company_id: int, report_period: str = "2025年�
 
 
 @router.post("/export-iso14067/")
-async def export_iso14067_report(product_data: Dict[str, Any]):
+def export_iso14067_report(product_data: Dict[str, Any]):
     """
     导出ISO 14067产品碳足迹报告
     

@@ -2,11 +2,11 @@
  * AI碳枢算 - 前端认证工具
  */
 
-// 自动检测环境：生产环境用公网后端，开发环境用本地
-const isProduction = window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'
-const API_BASE = isProduction
-  ? 'https://ai-carbon-system-backend.onrender.com/api/v1'
-  : 'http://localhost:8000/api/v1'
+// API 地址默认使用同源 /api/v1：
+// - 离线版：后端与前端同源托管，局域网 IP 访问也能正常工作；
+// - 开发模式：vite.config.js 已把 /api 代理到 http://localhost:8000；
+// - 前后端分离部署：构建时设置 VITE_API_BASE=https://your-api.example.com/api/v1。
+const API_BASE = (import.meta.env.VITE_API_BASE || `${window.location.origin}/api/v1`).replace(/\/$/, '')
 
 // 导出 API_BASE 供其他组件使用
 export { API_BASE }
